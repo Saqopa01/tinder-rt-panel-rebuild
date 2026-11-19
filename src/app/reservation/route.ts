@@ -63,7 +63,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({
-      reservation_id: result.reservation_id,
+      reservation_id: reservationId,
       stock: result.stock
     });
   } catch (e) {
