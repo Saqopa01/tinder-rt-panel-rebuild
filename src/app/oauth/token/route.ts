@@ -8,32 +8,15 @@ function safeEqual(a: string, b: string) {
   return aa.length === bb.length && timingSafeEqual(aa, bb);
 }
 
-export async function POST(req: Request) {
+export async function GET(req: Request) {
   try {
-    const form = await req.formData();
+    const url = new URL(req.url);
 
-    const auth = req.headers.get('authorization') || '';
-    const basicMatch = auth.match(/^Basic\s+(.+)$/i);
+    const grantType = url.searchParams.get('grant_type') || '';
+    const clientId = url.searchParams.get('client_id') || '';
+    const clientSecret = url.searchParams.get('client_secret') || '';
 
-    let clientId = '';
-    let clientSecret = '';
-
-    if (basicMatch) {
-      const decoded = Buffer.from(basicMatch[1], 'base64').toString();
-      const separator = decoded.indexOf(':');
-
-      if (separator !== -1) {
-        clientId = decoded.slice(0, separator);
-        clientSecret = decoded.slice(separator + 1);
-      }
-    }
-
-    if (!clientId || !clientSecret) {
-      clientId = String(form.get('client_id') || '');
-      clientSecret = String(form.get('client_secret') || '');
-    }
-
-    if (form.get('grant_type') !== 'client_credentials') {
+    if (grantType !== 'client_credentials') {
       return NextResponse.json(
         { error: 'unsupported_grant_type' },
         { status: 400 }
