@@ -1,5 +1,6 @@
 
 import { NextResponse } from 'next/server';
+import { randomUUID } from 'crypto';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { verifyG2AToken } from '@/lib/g2a-auth';
 
@@ -17,24 +18,23 @@ export async function POST(req: Request) {
 
     const body = await req.json();
 
-    const orderId = String(body.order_id ?? body.external_order_id ?? '').trim();
-    const productId = String(body.external_product_id ?? body.product_id ?? '').trim();
-    const quantity = Number(body.quantity ?? 1);
-    const ttlMinutes = Number(body.ttl_minutes ?? 15);
-    const marketplace = String(body.marketplace ?? 'G2A').trim();
-    const reservationId = String(
-      body.reservation_id ?? `g2a:${orderId}`
-    ).trim();
+    if (!Array.isArray(body) || body.length !== 1) {
+      return NextResponse.json(
+        { error: 'exactly_one_product_supported' },
+        { status: 400 }
+      );
+    }
+
+    const item = body[0];
+    const productId = String(item?.product_id ?? '').trim();
+    const quantity = Number(item?.quantity);
+    const ttlMinutes = 30;
 
     if (
-      !orderId ||
-      !productId ||
+      !/^\d{14}$/.test(productId) ||
       !Number.isInteger(quantity) ||
       quantity < 1 ||
-      quantity > 1000 ||
-      !Number.isInteger(ttlMinutes) ||
-      ttlMinutes < 1 ||
-      ttlMinutes > 60
+      quantity > 1000
     ) {
       return NextResponse.json(
         { error: 'invalid_reservation_request' },
@@ -42,10 +42,11 @@ export async function POST(req: Request) {
       );
     }
 
+    const reservationId = randomUUID();
     const db = getSupabaseAdmin();
 
     const { data, error } = await db.rpc('reserve_rt_codes', {
-      p_marketplace_name: marketplace,
+      p_marketplace_name: 'G2A',
       p_external_reservation_id: reservationId,
       p_external_product_id: productId,
       p_quantity: quantity,
@@ -54,10 +55,23 @@ export async function POST(req: Request) {
 
     if (error) throw error;
 
+    const reservedCount = Number(data?.[0]?.inventory_size ?? 0);
+
+    if (reservedCount !== quantity) {
+      return NextResponse.json(
+        { error: 'insufficient_inventory' },
+        { status: 409 }
+      );
+    }
+
     return NextResponse.json({
-      success: true,
-      order_id: orderId,
-      reservation: data
+      reservation_id: reservationId,
+      stock: [
+        {
+          product_id: Number(productId),
+          inventory_size: reservedCount
+        }
+      ]
     });
   } catch (e) {
     return NextResponse.json(

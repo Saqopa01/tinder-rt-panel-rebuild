@@ -17,17 +17,15 @@ export async function POST(req: Request) {
 
     const body = await req.json();
 
-    const reservationId = String(
-      body.reservation_id ?? body.external_reservation_id ?? ''
-    ).trim();
+    const reservationId = String(body.reservation_id ?? '').trim();
+    const orderId = String(body.g2a_order_id ?? '').trim();
 
-    const orderId = String(
-      body.order_id ?? body.external_order_id ?? ''
-    ).trim();
-
-    if (!reservationId || !orderId) {
+    if (
+      !reservationId ||
+      !/^\d{14}$/.test(orderId)
+    ) {
       return NextResponse.json(
-        { error: 'reservation_id_and_order_id_required' },
+        { error: 'invalid_order_request' },
         { status: 400 }
       );
     }

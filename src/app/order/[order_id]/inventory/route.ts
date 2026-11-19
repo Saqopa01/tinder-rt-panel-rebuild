@@ -19,11 +19,6 @@ export async function GET(
     }
 
     const { order_id } = await params;
-
-    if (!order_id) {
-      return NextResponse.json({ error: 'order_id_required' }, { status: 400 });
-    }
-
     const db = getSupabaseAdmin();
 
     const { data: order, error: orderError } = await db
@@ -40,12 +35,43 @@ export async function GET(
 
     const { data, error } = await db
       .from('rt_order_items')
-      .select('id, rt_code_id, rt_codes(id, product_id, rt_code)')
+      .select('rt_code_id, rt_codes(product_id, rt_code)')
       .eq('order_id', order.id);
 
     if (error) throw error;
 
-    return NextResponse.json({ items: data });
+    const grouped = new Map<number, {
+      product_id: number;
+      inventory_size: number;
+      inventory: { id: string; value: string }[];
+    }>();
+
+    for (const item of data ?? []) {
+      const code = Array.isArray(item.rt_codes)
+        ? item.rt_codes[0]
+        : item.rt_codes;
+
+      if (!code) continue;
+
+      const productId = Number(code.product_id);
+
+      if (!grouped.has(productId)) {
+        grouped.set(productId, {
+          product_id: productId,
+          inventory_size: 0,
+          inventory: []
+        });
+      }
+
+      const group = grouped.get(productId)!;
+      group.inventory.push({
+        id: String(item.rt_code_id),
+        value: code.rt_code
+      });
+      group.inventory_size++;
+    }
+
+    return NextResponse.json(Array.from(grouped.values()));
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'inventory_lookup_failed' },
