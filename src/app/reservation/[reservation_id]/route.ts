@@ -20,9 +20,9 @@ export async function DELETE(
   try {
     const { reservation_id } = await params;
 
-    if (!reservation_id) {
+    if (!reservation_id || reservation_id.length > 36) {
       return NextResponse.json(
-        { error: 'reservation_id_required' },
+        { error: 'invalid_reservation_id' },
         { status: 400 }
       );
     }
@@ -36,13 +36,17 @@ export async function DELETE(
 
     if (error) throw error;
 
-    return NextResponse.json({
-      success: true,
-      released: data
-    });
-  } catch (e) {
+    if (!data || data < 1) {
+      return NextResponse.json(
+        { error: 'reservation_not_found' },
+        { status: 404 }
+      );
+    }
+
+    return new NextResponse(null, { status: 204 });
+  } catch {
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : 'release_failed' },
+      { error: 'reservation_release_failed' },
       { status: 400 }
     );
   }
