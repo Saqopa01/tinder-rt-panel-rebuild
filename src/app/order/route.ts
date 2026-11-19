@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     const reservationId = String(body.reservation_id ?? '').trim();
     const orderId = String(body.g2a_order_id ?? '').trim();
 
-    if (!reservationId || !/^\d{14}$/.test(orderId)) {
+    if (!reservationId || !/^\d{14,19}$/.test(orderId)) {
       return NextResponse.json({ error: 'invalid_order_request' }, { status: 400 });
     }
 
