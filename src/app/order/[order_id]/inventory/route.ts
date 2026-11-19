@@ -19,12 +19,18 @@ export async function GET(
     }
 
     const { order_id } = await params;
+
+    if (!/^\d+$/.test(order_id)) {
+      return NextResponse.json({ error: 'invalid_order_id' }, { status: 400 });
+    }
+
     const db = getSupabaseAdmin();
 
     const { data: order, error: orderError } = await db
       .from('orders')
       .select('id')
-      .eq('external_order_id', order_id)
+      .eq('reservation_id', order_id)
+      .eq('marketplace_id', 1)
       .maybeSingle();
 
     if (orderError) throw orderError;
@@ -33,41 +39,86 @@ export async function GET(
       return NextResponse.json({ error: 'order_not_found' }, { status: 404 });
     }
 
-    const { data, error } = await db
+    const { data: items, error: itemsError } = await db
       .from('rt_order_items')
       .select('rt_code_id, rt_codes(product_id, rt_code)')
       .eq('order_id', order.id);
 
-    if (error) throw error;
+    if (itemsError) throw itemsError;
 
-    const grouped = new Map<number, {
+    if (!items?.length) {
+      return NextResponse.json({ error: 'inventory_not_found' }, { status: 404 });
+    }
+
+    const productIds = [
+      ...new Set(
+        items.map(item => {
+          const code = Array.isArray(item.rt_codes)
+            ? item.rt_codes[0]
+            : item.rt_codes;
+
+          return Number(code?.product_id);
+        }).filter(id => Number.isInteger(id) && id > 0)
+      )
+    ];
+
+    const { data: mappings, error: mappingError } = await db
+      .from('marketplace_product_mappings')
+      .select('product_id, external_product_id')
+      .eq('marketplace_id', 1)
+      .in('product_id', productIds);
+
+    if (mappingError) throw mappingError;
+
+    const mappingByProduct = new Map(
+      (mappings ?? []).map(mapping => [
+        Number(mapping.product_id),
+        mapping.external_product_id
+      ])
+    );
+
+    const grouped = new Map<string, {
       product_id: number;
       inventory_size: number;
       inventory: { id: string; value: string }[];
     }>();
 
-    for (const item of data ?? []) {
+    for (const item of items) {
       const code = Array.isArray(item.rt_codes)
         ? item.rt_codes[0]
         : item.rt_codes;
 
-      if (!code) continue;
+      if (!code?.rt_code) {
+        throw new Error('Order contains an invalid RT code');
+      }
 
-      const productId = Number(code.product_id);
+      const externalProductId = mappingByProduct.get(Number(code.product_id));
+
+      if (!externalProductId) {
+        throw new Error('G2A product mapping not found');
+      }
+
+      const productId = String(externalProductId);
+
+      if (!/^\d{14}$/.test(productId)) {
+        throw new Error('Invalid G2A external product ID');
+      }
 
       if (!grouped.has(productId)) {
         grouped.set(productId, {
-          product_id: productId,
+          product_id: Number(productId),
           inventory_size: 0,
           inventory: []
         });
       }
 
       const group = grouped.get(productId)!;
+
       group.inventory.push({
         id: String(item.rt_code_id),
-        value: code.rt_code
+        value: String(code.rt_code)
       });
+
       group.inventory_size++;
     }
 
@@ -75,7 +126,7 @@ export async function GET(
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'inventory_lookup_failed' },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }
