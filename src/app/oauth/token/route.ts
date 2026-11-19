@@ -40,8 +40,8 @@ export async function POST(req: Request) {
       );
     }
 
-    const expectedId = process.env.G2A_IMPORT_CLIENT_ID || '';
-    const expectedSecret = process.env.G2A_IMPORT_CLIENT_SECRET || '';
+    const expectedId = process.env.G2A_CLIENT_ID || '';
+    const expectedSecret = process.env.G2A_CLIENT_SECRET || '';
 
     if (
       !expectedId ||
