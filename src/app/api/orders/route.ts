@@ -1,0 +1,2 @@
+import { NextResponse } from 'next/server'; import { getSupabaseAdmin } from '@/lib/supabase-admin';
+export async function GET(){try{const {data,error}=await getSupabaseAdmin().from('orders').select('*').order('created_at',{ascending:false}).limit(200);if(error)throw error;return NextResponse.json({orders:data})}catch(e){return NextResponse.json({error:e instanceof Error?e.message:'orders_unavailable'},{status:503})}}
