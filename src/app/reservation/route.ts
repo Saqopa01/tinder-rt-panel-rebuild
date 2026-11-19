@@ -18,23 +18,25 @@ export async function POST(req: Request) {
 
     const body = await req.json();
 
-    if (!Array.isArray(body) || body.length !== 1) {
+    if (!Array.isArray(body) || body.length < 1 || body.length > 100) {
       return NextResponse.json(
-        { error: 'exactly_one_product_supported' },
+        { error: 'invalid_reservation_items' },
         { status: 400 }
       );
     }
 
-    const item = body[0];
-    const productId = String(item?.product_id ?? '').trim();
-    const quantity = Number(item?.quantity);
-    const ttlMinutes = 30;
+    const items = body.map((item) => ({
+      product_id: String(item?.product_id ?? '').trim(),
+      quantity: Number(item?.quantity)
+    }));
 
     if (
-      !/^\d{14}$/.test(productId) ||
-      !Number.isInteger(quantity) ||
-      quantity < 1 ||
-      quantity > 1000
+      items.some(item =>
+        !/^\d{14}$/.test(item.product_id) ||
+        !Number.isInteger(item.quantity) ||
+        item.quantity < 1 ||
+        item.quantity > 1000
+      )
     ) {
       return NextResponse.json(
         { error: 'invalid_reservation_request' },
@@ -45,33 +47,24 @@ export async function POST(req: Request) {
     const reservationId = randomUUID();
     const db = getSupabaseAdmin();
 
-    const { data, error } = await db.rpc('reserve_rt_codes', {
+    const { data, error } = await db.rpc('reserve_rt_codes_multi', {
       p_marketplace_name: 'G2A',
       p_external_reservation_id: reservationId,
-      p_external_product_id: productId,
-      p_quantity: quantity,
-      p_ttl_minutes: ttlMinutes
+      p_items: items,
+      p_ttl_minutes: 30
     });
 
     if (error) throw error;
 
-    const reservedCount = Number(data?.[0]?.inventory_size ?? 0);
+    const result = data?.[0];
 
-    if (reservedCount !== quantity) {
-      return NextResponse.json(
-        { error: 'insufficient_inventory' },
-        { status: 409 }
-      );
+    if (!result?.reservation_id || !result?.stock) {
+      throw new Error('Invalid reservation response');
     }
 
     return NextResponse.json({
-      reservation_id: reservationId,
-      stock: [
-        {
-          product_id: Number(productId),
-          inventory_size: reservedCount
-        }
-      ]
+      reservation_id: result.reservation_id,
+      stock: result.stock
     });
   } catch (e) {
     return NextResponse.json(
