@@ -1,69 +1,79 @@
+
 import { NextResponse } from 'next/server';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 function safeEqual(a: string, b: string) {
-  const aa = Buffer.from(a.trim());
-  const bb = Buffer.from(b.trim());
+  const aa = Buffer.from(a);
+  const bb = Buffer.from(b);
   return aa.length === bb.length && timingSafeEqual(aa, bb);
 }
 
 export async function POST(req: Request) {
-  const auth = req.headers.get('authorization') || '';
-  const [scheme, encoded] = auth.split(' ');
+  try {
+    const form = await req.formData();
 
-  let clientId = '';
-  let clientSecret = '';
+    const auth = req.headers.get('authorization') || '';
+    const basicMatch = auth.match(/^Basic\s+(.+)$/i);
 
-  if (scheme?.toLowerCase() === 'basic' && encoded) {
-    try {
-      const decoded = Buffer.from(encoded, 'base64').toString();
+    let clientId = '';
+    let clientSecret = '';
+
+    if (basicMatch) {
+      const decoded = Buffer.from(basicMatch[1], 'base64').toString();
       const separator = decoded.indexOf(':');
 
       if (separator !== -1) {
         clientId = decoded.slice(0, separator);
         clientSecret = decoded.slice(separator + 1);
       }
-    } catch {}
-  }
+    }
 
-  if (!clientId || !clientSecret) {
-    const form = await req.formData().catch(() => null);
-    clientId = String(form?.get('client_id') || '');
-    clientSecret = String(form?.get('client_secret') || '');
-  }
+    if (!clientId || !clientSecret) {
+      clientId = String(form.get('client_id') || '');
+      clientSecret = String(form.get('client_secret') || '');
+    }
 
-  const expectedId = process.env.G2A_CLIENT_ID || '';
-  const expectedSecret = process.env.G2A_CLIENT_SECRET || '';
+    if (form.get('grant_type') !== 'client_credentials') {
+      return NextResponse.json(
+        { error: 'unsupported_grant_type' },
+        { status: 400 }
+      );
+    }
 
-  if (!expectedId || !expectedSecret) {
+    const expectedId = process.env.G2A_IMPORT_CLIENT_ID || '';
+    const expectedSecret = process.env.G2A_IMPORT_CLIENT_SECRET || '';
+
+    if (
+      !expectedId ||
+      !expectedSecret ||
+      !safeEqual(clientId, expectedId) ||
+      !safeEqual(clientSecret, expectedSecret)
+    ) {
+      return NextResponse.json(
+        { error: 'invalid_client' },
+        { status: 401 }
+      );
+    }
+
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+
+    const payload = Buffer.from(
+      JSON.stringify({ exp: expiresAt })
+    ).toString('base64url');
+
+    const signature = createHmac('sha256', expectedSecret)
+      .update(payload)
+      .digest('base64url');
+
+    return NextResponse.json({
+      access_token: `${payload}.${signature}`,
+      token_type: 'bearer',
+      expires_in: 3600
+    });
+  } catch {
     return NextResponse.json(
-      { error: 'server_not_configured' },
-      { status: 503 }
+      { error: 'invalid_token_request' },
+      { status: 400 }
     );
   }
-
-  if (
-    !safeEqual(clientId, expectedId) ||
-    !safeEqual(clientSecret, expectedSecret)
-  ) {
-    return NextResponse.json(
-      { error: 'invalid_client' },
-      { status: 401 }
-    );
-  }
-
-  const token = process.env.G2A_IMPORT_BEARER_TOKEN;
-
-  if (!token || token === 'CONFIGURE_G2A_IMPORT_BEARER_TOKEN') {
-    return NextResponse.json(
-      { error: 'token_not_configured' },
-      { status: 503 }
-    );
-  }
-
-  return NextResponse.json({
-    access_token: token,
-    token_type: 'bearer',
-    expires_in: 3600
-  });
 }
