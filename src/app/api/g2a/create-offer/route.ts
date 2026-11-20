@@ -85,8 +85,9 @@ export async function POST(req: Request) {
           variants: [
             {
               price: {
-                retail: '15.00'
-              },
+  retail: '15.00',
+  business: '15.00'
+},
               productId: '10000505555003',
               active: true,
               inventory: {
