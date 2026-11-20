@@ -11,7 +11,6 @@ function safeEqual(a: string, b: string) {
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
-
     const grantType = url.searchParams.get('grant_type') || '';
     const clientId = url.searchParams.get('client_id') || '';
     const clientSecret = url.searchParams.get('client_secret') || '';
@@ -23,15 +22,25 @@ export async function GET(req: Request) {
       );
     }
 
-    const expectedId = process.env.G2A_CLIENT_ID || '';
-    const expectedSecret = process.env.G2A_CLIENT_SECRET || '';
+    const credentials = [
+      {
+        id: process.env.G2A_CLIENT_ID || '',
+        secret: process.env.G2A_CLIENT_SECRET || ''
+      },
+      {
+        id: process.env.G2A_SANDBOX_CLIENT_ID || '',
+        secret: process.env.G2A_SANDBOX_CLIENT_SECRET || ''
+      }
+    ];
 
-    if (
-      !expectedId ||
-      !expectedSecret ||
-      !safeEqual(clientId, expectedId) ||
-      !safeEqual(clientSecret, expectedSecret)
-    ) {
+    const matched = credentials.find(item =>
+      item.id &&
+      item.secret &&
+      safeEqual(clientId, item.id) &&
+      safeEqual(clientSecret, item.secret)
+    );
+
+    if (!matched) {
       return NextResponse.json(
         { error: 'invalid_client' },
         { status: 401 }
@@ -39,12 +48,11 @@ export async function GET(req: Request) {
     }
 
     const expiresAt = Math.floor(Date.now() / 1000) + 3600;
-
     const payload = Buffer.from(
       JSON.stringify({ exp: expiresAt })
     ).toString('base64url');
 
-    const signature = createHmac('sha256', expectedSecret)
+    const signature = createHmac('sha256', matched.secret)
       .update(payload)
       .digest('base64url');
 

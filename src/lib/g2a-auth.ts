@@ -3,25 +3,33 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export function verifyG2AToken(token: string): boolean {
   try {
-    const secret = process.env.G2A_IMPORT_CLIENT_SECRET;
-
-    if (!secret || !token) return false;
+    if (!token) return false;
 
     const parts = token.split('.');
     if (parts.length !== 2) return false;
 
     const [payload, receivedSignature] = parts;
 
-    const expectedSignature = createHmac('sha256', secret)
-      .update(payload)
-      .digest('base64url');
+    const secrets = [
+      process.env.G2A_CLIENT_SECRET,
+      process.env.G2A_IMPORT_CLIENT_SECRET,
+      process.env.G2A_SANDBOX_CLIENT_SECRET
+    ].filter((secret): secret is string => Boolean(secret));
 
-    const a = Buffer.from(receivedSignature);
-    const b = Buffer.from(expectedSignature);
+    const received = Buffer.from(receivedSignature);
 
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
-      return false;
-    }
+    const validSignature = secrets.some(secret => {
+      const expected = createHmac('sha256', secret)
+        .update(payload)
+        .digest('base64url');
+
+      const expectedBuffer = Buffer.from(expected);
+
+      return received.length === expectedBuffer.length &&
+        timingSafeEqual(received, expectedBuffer);
+    });
+
+    if (!validSignature) return false;
 
     const data = JSON.parse(
       Buffer.from(payload, 'base64url').toString('utf8')
