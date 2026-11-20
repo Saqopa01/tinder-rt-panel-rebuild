@@ -26,18 +26,31 @@ export async function GET(
 
     const db = getSupabaseAdmin();
 
-    const { data: order, error: orderError } = await db
-      .from('orders')
-      .select('id')
-      .eq('reservation_id', order_id)
-      .eq('marketplace_id', 1)
-      .maybeSingle();
+    const { data: reservation, error: reservationError } = await db
+  .from('rt_reservations')
+  .select('id')
+  .eq('external_reservation_id', order_id)
+  .eq('marketplace_id', 1)
+  .maybeSingle();
 
-    if (orderError) throw orderError;
+if (reservationError) throw reservationError;
 
-    if (!order) {
-      return NextResponse.json({ error: 'order_not_found' }, { status: 404 });
-    }
+if (!reservation) {
+  return NextResponse.json({ error: 'reservation_not_found' }, { status: 404 });
+}
+
+const { data: order, error: orderError } = await db
+  .from('orders')
+  .select('id')
+  .eq('reservation_id', reservation.id)
+  .eq('marketplace_id', 1)
+  .maybeSingle();
+
+if (orderError) throw orderError;
+
+if (!order) {
+  return NextResponse.json({ error: 'order_not_found' }, { status: 404 });
+}
 
     const { data: items, error: itemsError } = await db
       .from('rt_order_items')
