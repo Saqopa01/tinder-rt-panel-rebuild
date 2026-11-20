@@ -39,10 +39,44 @@ export default function Home() {
   const [productId, setProductId] = useState('');
   const [bulk, setBulk] = useState('');
   const [notice, setNotice] = useState('');
-const [panelPassword, setPanelPassword] = useState('');
-const [retailPrice, setRetailPrice] = useState('');
-const [priceLoading, setPriceLoading] = useState(false);
-const [priceMessage, setPriceMessage] = useState('');
+
+  const [panelPassword, setPanelPassword] = useState('');
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginMessage, setLoginMessage] = useState('');
+
+  const [retailPrice, setRetailPrice] = useState('');
+  const [priceLoading, setPriceLoading] = useState(false);
+  const [priceMessage, setPriceMessage] = useState('');
+
+  async function login() {
+    setLoginLoading(true);
+    setLoginMessage('');
+
+    try {
+      const response = await fetch('/api/panel/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: panelPassword }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setLoginMessage(data.error || 'Login failed');
+        return;
+      }
+
+      setIsAuthenticated(true);
+      setPanelPassword('');
+      setLoginMessage('Giriş başarılı.');
+      await load();
+    } catch {
+      setLoginMessage('Bağlantı hatası.');
+    } finally {
+      setLoginLoading(false);
+    }
+  }
 
   async function load() {
     setLoading(true);
@@ -72,9 +106,11 @@ const [priceMessage, setPriceMessage] = useState('');
       setLoading(false);
     }
   }
+
   async function loadOrders() {
     setOrdersLoading(true);
     setError('');
+
     try {
       const response = await fetch('/api/orders');
       const result = await response.json();
@@ -91,56 +127,74 @@ const [priceMessage, setPriceMessage] = useState('');
     }
   }
 
-  useEffect(() => {
-    load();
-  }, []);
+useEffect(() => {
+  async function checkSession() {
+    try {
+      const response = await fetch('/api/panel/session');
+      const data = await response.json();
+
+      setIsAuthenticated(data.authenticated === true);
+
+      if (!data.authenticated) {
+        setLoginMessage('Lütfen giriş yapın.');
+      }
+    } catch {
+      setIsAuthenticated(false);
+    }
+  }
+
+  checkSession();
+}, []);
 
   useEffect(() => {
-    if (tab === 'Orders') {
+    if (isAuthenticated) {
+      load();
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (isAuthenticated && tab === 'Orders') {
       loadOrders();
     }
-  }, [tab]);
+  }, [tab, isAuthenticated]);
 
-async function updateG2APrice() {
-  if (!panelPassword.trim()) {
-    setPriceMessage('Panel şifresini girin.');
-    return;
-  }
-
-  setPriceLoading(true);
-  setPriceLoading(true);
-  setPriceMessage('');
-
-  try {
-    const response = await fetch('/api/g2a/update-price', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-panel-password': panelPassword
-      },
-      body: JSON.stringify({
-        retailPrice: retailPrice.trim(),
-      }),
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.error || 'Price update failed');
+  async function updateG2APrice() {
+    if (!/^\d{1,9}(\.\d{1,2})?$/.test(retailPrice) || Number(retailPrice) < 0.01) {
+      setPriceMessage('Geçerli bir Retail fiyatı girin.');
+      return;
     }
 
-    setPriceMessage(
-      `G2A API güncelleme isteğini kabul etti. Retail: €${result.retail_price}`
-    );
-  } catch (e) {
-    setPriceMessage(
-      e instanceof Error ? e.message : 'Price update failed'
-    );
-  } finally {
-    setPriceLoading(false);
+    setPriceLoading(true);
+    setPriceMessage('');
+
+    try {
+      const response = await fetch('/api/g2a/update-price', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ retailPrice: retailPrice.trim() }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          setIsAuthenticated(false);
+          setLoginMessage('Oturum sona ermiş. Lütfen tekrar giriş yapın.');
+        }
+        throw new Error(result.error || 'Price update failed');
+      }
+
+      setPriceMessage(
+        `G2A API güncelleme isteğini kabul etti. Retail: €${result.retail_price}`
+      );
+    } catch (e) {
+      setPriceMessage(e instanceof Error ? e.message : 'Price update failed');
+    } finally {
+      setPriceLoading(false);
+    }
   }
-}
-    async function importCodes() {
+
+  async function importCodes() {
     setNotice('');
     setError('');
 
@@ -181,6 +235,44 @@ async function updateG2APrice() {
   const available = codes.filter((x) => x.status === 'available').length;
   const reserved = codes.filter((x) => x.status === 'reserved').length;
   const sold = codes.filter((x) => x.status === 'sold').length;
+
+  if (!isAuthenticated) {
+    return (
+      <div className="shell">
+        <div
+          className="card"
+          style={{
+            maxWidth: '400px',
+            margin: '100px auto',
+            padding: '30px',
+          }}
+        >
+          <h2>Panel Login</h2>
+          <label>Admin Password</label>
+          <input
+            type="password"
+            value={panelPassword}
+            onChange={(e) => setPanelPassword(e.target.value)}
+            placeholder="Enter admin password"
+            autoComplete="current-password"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && panelPassword.trim() && !loginLoading) {
+                login();
+              }
+            }}
+          />
+          <button
+            className="action primary"
+            disabled={loginLoading || !panelPassword.trim()}
+            onClick={login}
+          >
+            {loginLoading ? 'Logging in...' : 'Login'}
+          </button>
+          {loginMessage && <p>{loginMessage}</p>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="shell">
@@ -267,60 +359,50 @@ async function updateG2APrice() {
         )}
 
         {tab === 'Products' && (
-  <>
-    <section className="card">
-      <h3>Product catalogue</h3>
-      <ProductTable products={products} codes={codes} />
-    </section>
+          <>
+            <section className="card">
+              <h3>Product catalogue</h3>
+              <ProductTable products={products} codes={codes} />
+            </section>
 
-    <section className="section card">
-      <h3>G2A Price Management</h3>
-      <p className="muted">
-        Tinder Platinum 6 Months · G2A Dropshipping
-      </p>
+            <section className="section card">
+              <h3>G2A Price Management</h3>
+              <p className="muted">
+                Tinder Platinum 6 Months · G2A Dropshipping
+              </p>
 
-      <label>Panel Admin Password</label>
-<input
-  type="password"
-  value={panelPassword}
-  onChange={(e) => setPanelPassword(e.target.value)}
-  placeholder="Enter panel admin password"
-  autoComplete="off"
-/>
+              <label>Retail Price (EUR)</label>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={retailPrice}
+                onChange={(e) => setRetailPrice(e.target.value)}
+                placeholder="Example: 15.00"
+              />
 
-      <label>Retail Price (EUR)</label>
-      <input
-        type="number"
-        min="0.01"
-        step="0.01"
-        value={retailPrice}
-        onChange={(e) => setRetailPrice(e.target.value)}
-        placeholder="Example: 15.00"
-      />
+              <button
+                className="action primary"
+                disabled={
+                  priceLoading ||
+                  !/^\d{1,9}(\.\d{1,2})?$/.test(retailPrice) ||
+                  Number(retailPrice) < 0.01
+                }
+                onClick={updateG2APrice}
+              >
+                {priceLoading ? 'Updating...' : 'Update G2A Price'}
+              </button>
 
-      <button
-        className="action primary"
-        disabled={
-          priceLoading ||
-          !panelPassword.trim() ||
-          !/^\d{1,9}(\.\d{1,2})?$/.test(retailPrice) ||
-          Number(retailPrice) < 0.01
-        }
-        onClick={updateG2APrice}
-      >
-        {priceLoading ? 'Updating...' : 'Update G2A Price'}
-      </button>
+              {priceMessage && (
+                <div className="notice">{priceMessage}</div>
+              )}
 
-      {priceMessage && (
-        <div className="notice">{priceMessage}</div>
-      )}
-
-      <p className="muted">
-        Only the G2A Retail price is updated. Business price is unchanged.
-      </p>
-    </section>
-  </>
-)}
+              <p className="muted">
+                Only the G2A Retail price is updated. Business price is unchanged.
+              </p>
+            </section>
+          </>
+        )}
 
         {tab === 'RT Codes' && (
           <>
