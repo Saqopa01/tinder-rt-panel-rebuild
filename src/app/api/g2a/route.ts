@@ -48,7 +48,7 @@ export async function GET() {
 
     for (let page = 1; page <= 10; page++) {
       const response = await fetch(
-        `https://api.g2a.com/v3/sales/offers?itemsPerPage=100&page=${page}&type%5B%5D=dropshipping&active=true`,
+        'https://api.g2a.com/v3/sales/offers?itemsPerPage=100&page=1&type%5B%5D=dropshipping',
         {
           headers: {
             Authorization: `Bearer ${auth.access_token}`,
