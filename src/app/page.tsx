@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useEffect, useState } from 'react';
@@ -26,16 +27,25 @@ type Order = {
   reservation_id: string | null;
 };
 
-const nav = ['Overview', 'Products', 'RT Codes', 'Orders', 'Integrations', 'Settings'];
+const nav = [
+  'Overview',
+  'Products',
+  'RT Codes',
+  'Orders',
+  'Integrations',
+  'Settings',
+];
 
 export default function Home() {
   const [tab, setTab] = useState('Overview');
   const [products, setProducts] = useState<Product[]>([]);
   const [codes, setCodes] = useState<Code[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [ordersLoading, setOrdersLoading] = useState(false);
+
   const [productId, setProductId] = useState('');
   const [bulk, setBulk] = useState('');
   const [notice, setNotice] = useState('');
@@ -46,6 +56,7 @@ export default function Home() {
   const [loginMessage, setLoginMessage] = useState('');
 
   const [retailPrice, setRetailPrice] = useState('');
+  const [rowRetailPrice, setRowRetailPrice] = useState('');
   const [priceLoading, setPriceLoading] = useState(false);
   const [priceMessage, setPriceMessage] = useState('');
 
@@ -56,7 +67,9 @@ export default function Home() {
     try {
       const response = await fetch('/api/panel/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({ password: panelPassword }),
       });
 
@@ -70,7 +83,6 @@ export default function Home() {
       setIsAuthenticated(true);
       setPanelPassword('');
       setLoginMessage('Giriş başarılı.');
-      await load();
     } catch {
       setLoginMessage('Bağlantı hatası.');
     } finally {
@@ -83,25 +95,36 @@ export default function Home() {
     setError('');
 
     try {
-      const [p, c] = await Promise.all([
+      const [productsResponse, codesResponse] = await Promise.all([
         fetch('/api/products'),
         fetch('/api/rt-codes'),
       ]);
 
-      const pj = await p.json();
-      const cj = await c.json();
+      const productsData = await productsResponse.json();
+      const codesData = await codesResponse.json();
 
-      if (!p.ok) throw new Error(pj.error || 'Products could not be loaded');
-      if (!c.ok) throw new Error(cj.error || 'RT codes could not be loaded');
+      if (!productsResponse.ok) {
+        throw new Error(
+          productsData.error || 'Products could not be loaded',
+        );
+      }
 
-      setProducts(pj.products || []);
-      setCodes(cj.codes || []);
+      if (!codesResponse.ok) {
+        throw new Error(
+          codesData.error || 'RT codes could not be loaded',
+        );
+      }
 
-      if (pj.products?.length && !productId) {
-        setProductId(String(pj.products[0].id));
+      setProducts(productsData.products || []);
+      setCodes(codesData.codes || []);
+
+      if (productsData.products?.length && !productId) {
+        setProductId(String(productsData.products[0].id));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Database connection failed');
+      setError(
+        e instanceof Error ? e.message : 'Database connection failed',
+      );
     } finally {
       setLoading(false);
     }
@@ -121,30 +144,13 @@ export default function Home() {
 
       setOrders(result.orders || []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Orders loading failed');
+      setError(
+        e instanceof Error ? e.message : 'Orders loading failed',
+      );
     } finally {
       setOrdersLoading(false);
     }
   }
-
-useEffect(() => {
-  async function checkSession() {
-    try {
-      const response = await fetch('/api/panel/session');
-      const data = await response.json();
-
-      setIsAuthenticated(data.authenticated === true);
-
-      if (!data.authenticated) {
-        setLoginMessage('Lütfen giriş yapın.');
-      }
-    } catch {
-      setIsAuthenticated(false);
-    }
-  }
-
-  checkSession();
-}, []);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -158,8 +164,14 @@ useEffect(() => {
     }
   }, [tab, isAuthenticated]);
 
-  async function updateG2APrice() {
-    if (!/^\d{1,9}(\.\d{1,2})?$/.test(retailPrice) || Number(retailPrice) < 0.01) {
+  async function updateG2APrice(
+    region: 'EUROPE' | 'ROW',
+    price: string,
+  ) {
+    if (
+      !/^\d{1,9}(\.\d{1,2})?$/.test(price) ||
+      Number(price) < 0.01
+    ) {
       setPriceMessage('Geçerli bir Retail fiyatı girin.');
       return;
     }
@@ -170,8 +182,13 @@ useEffect(() => {
     try {
       const response = await fetch('/api/g2a/update-price', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ retailPrice: retailPrice.trim() }),
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          region,
+          retailPrice: price.trim(),
+        }),
       });
 
       const result = await response.json();
@@ -179,16 +196,21 @@ useEffect(() => {
       if (!response.ok) {
         if (response.status === 401) {
           setIsAuthenticated(false);
-          setLoginMessage('Oturum sona ermiş. Lütfen tekrar giriş yapın.');
+          setLoginMessage(
+            'Oturum sona ermiş. Lütfen tekrar giriş yapın.',
+          );
         }
+
         throw new Error(result.error || 'Price update failed');
       }
 
       setPriceMessage(
-        `G2A API güncelleme isteğini kabul etti. Retail: €${result.retail_price}`
+        `${region} Retail fiyatı güncellendi: €${result.retail_price}`,
       );
     } catch (e) {
-      setPriceMessage(e instanceof Error ? e.message : 'Price update failed');
+      setPriceMessage(
+        e instanceof Error ? e.message : 'Price update failed',
+      );
     } finally {
       setPriceLoading(false);
     }
@@ -199,42 +221,58 @@ useEffect(() => {
     setError('');
 
     try {
-      const r = await fetch('/api/rt-codes', {
+      const response = await fetch('/api/rt-codes', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({
           product_id: Number(productId),
           codes: bulk,
         }),
       });
 
-      const j = await r.json();
+      const result = await response.json();
 
-      if (!r.ok) {
-        if (j.error === 'codes_already_exist') {
-          setNotice('Bu kodlar daha önce sisteme eklenmiş. Tekrar yüklenemez.');
+      if (!response.ok) {
+        if (result.error === 'codes_already_exist') {
+          setNotice(
+            'Bu kodlar daha önce sisteme eklenmiş. Tekrar yüklenemez.',
+          );
           return;
         }
 
-        if (j.error === 'duplicate_codes_in_request') {
-          setNotice('Yüklediğiniz listede aynı kod birden fazla kez bulunuyor.');
+        if (result.error === 'duplicate_codes_in_request') {
+          setNotice(
+            'Yüklediğiniz listede aynı kod birden fazla kez bulunuyor.',
+          );
           return;
         }
 
-        throw new Error(j.error || 'Import failed');
+        throw new Error(result.error || 'Import failed');
       }
 
-      setNotice(`${j.inserted} code(s) imported.`);
+      setNotice(`${result.inserted} code(s) imported.`);
       setBulk('');
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Import failed');
+      setError(
+        e instanceof Error ? e.message : 'Import failed',
+      );
     }
   }
 
-  const available = codes.filter((x) => x.status === 'available').length;
-  const reserved = codes.filter((x) => x.status === 'reserved').length;
-  const sold = codes.filter((x) => x.status === 'sold').length;
+  const available = codes.filter(
+    (code) => code.status === 'available',
+  ).length;
+
+  const reserved = codes.filter(
+    (code) => code.status === 'reserved',
+  ).length;
+
+  const sold = codes.filter(
+    (code) => code.status === 'sold',
+  ).length;
 
   if (!isAuthenticated) {
     return (
@@ -248,19 +286,26 @@ useEffect(() => {
           }}
         >
           <h2>Panel Login</h2>
+
           <label>Admin Password</label>
+
           <input
             type="password"
             value={panelPassword}
             onChange={(e) => setPanelPassword(e.target.value)}
-            placeholder="Enter admin password"
-            autoComplete="current-password"
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && panelPassword.trim() && !loginLoading) {
+              if (
+                e.key === 'Enter' &&
+                panelPassword.trim() &&
+                !loginLoading
+              ) {
                 login();
               }
             }}
+            placeholder="Enter admin password"
+            autoComplete="current-password"
           />
+
           <button
             className="action primary"
             disabled={loginLoading || !panelPassword.trim()}
@@ -268,6 +313,7 @@ useEffect(() => {
           >
             {loginLoading ? 'Logging in...' : 'Login'}
           </button>
+
           {loginMessage && <p>{loginMessage}</p>}
         </div>
       </div>
@@ -282,24 +328,28 @@ useEffect(() => {
         </div>
 
         <nav className="nav">
-          {nav.map((n) => (
+          {nav.map((item) => (
             <button
-              key={n}
-              onClick={() => setTab(n)}
-              className={tab === n ? 'active' : ''}
+              key={item}
+              onClick={() => setTab(item)}
+              className={tab === item ? 'active' : ''}
             >
-              {n}
+              {item}
             </button>
           ))}
         </nav>
 
-        <p className="muted" style={{ fontSize: 12, marginTop: 40 }}>
+        <p
+          className="muted"
+          style={{ fontSize: 12, marginTop: 40 }}
+        >
           Version 1.1 · Rebuild
         </p>
       </aside>
 
       <main className="main">
         <div className="eyebrow">Inventory operations</div>
+
         <h1 className="heading">
           {tab === 'Overview' ? 'Dashboard overview' : tab}
         </h1>
@@ -313,6 +363,7 @@ useEffect(() => {
           }}
         >
           <span className="muted">Database:</span>
+
           <span className="pill">
             {loading || ordersLoading
               ? 'Checking…'
@@ -320,11 +371,15 @@ useEffect(() => {
                 ? 'Not connected'
                 : 'Connected'}
           </span>
+
           <button
             className="action"
             onClick={() => {
               load();
-              if (tab === 'Orders') loadOrders();
+
+              if (tab === 'Orders') {
+                loadOrders();
+              }
             }}
           >
             Refresh data
@@ -335,7 +390,8 @@ useEffect(() => {
           <div className="notice error">
             {error}
             <p>
-              Veri yüklenirken bir hata oluştu. Ayrıntı için hata mesajını kontrol edin.
+              Veri yüklenirken bir hata oluştu. Ayrıntı için hata
+              mesajını kontrol edin.
             </p>
           </div>
         )}
@@ -367,18 +423,20 @@ useEffect(() => {
 
             <section className="section card">
               <h3>G2A Price Management</h3>
+
               <p className="muted">
-                Tinder Platinum 6 Months · G2A Dropshipping
+                Tinder Platinum 6 Months
               </p>
 
-              <label>Retail Price (EUR)</label>
+              <label>EUROPE Retail Price (EUR)</label>
+
               <input
                 type="number"
                 min="0.01"
                 step="0.01"
                 value={retailPrice}
                 onChange={(e) => setRetailPrice(e.target.value)}
-                placeholder="Example: 15.00"
+                placeholder="15.00"
               />
 
               <button
@@ -388,9 +446,36 @@ useEffect(() => {
                   !/^\d{1,9}(\.\d{1,2})?$/.test(retailPrice) ||
                   Number(retailPrice) < 0.01
                 }
-                onClick={updateG2APrice}
+                onClick={() =>
+                  updateG2APrice('EUROPE', retailPrice)
+                }
               >
-                {priceLoading ? 'Updating...' : 'Update G2A Price'}
+                Update EUROPE Price
+              </button>
+
+              <label>ROW Retail Price (EUR)</label>
+
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={rowRetailPrice}
+                onChange={(e) => setRowRetailPrice(e.target.value)}
+                placeholder="26.00"
+              />
+
+              <button
+                className="action primary"
+                disabled={
+                  priceLoading ||
+                  !/^\d{1,9}(\.\d{1,2})?$/.test(rowRetailPrice) ||
+                  Number(rowRetailPrice) < 0.01
+                }
+                onClick={() =>
+                  updateG2APrice('ROW', rowRetailPrice)
+                }
+              >
+                Update ROW Price
               </button>
 
               {priceMessage && (
@@ -398,7 +483,13 @@ useEffect(() => {
               )}
 
               <p className="muted">
-                Only the G2A Retail price is updated. Business price is unchanged.
+                Only the G2A Retail price is updated.
+                Business price is unchanged.
+              </p>
+
+              <p className="muted">
+                ROW price update is not enabled in the API yet.
+                The ROW button will currently return an error.
               </p>
             </section>
           </>
@@ -408,24 +499,27 @@ useEffect(() => {
           <>
             <section className="card">
               <h3>Bulk import RT codes</h3>
+
               <p className="muted">
-                Select a product and paste one code per line. Codes are sent
-                to your existing Supabase database.
+                Select a product and paste one code per line.
+                Codes are sent to your existing Supabase database.
               </p>
 
               <label>Product</label>
+
               <select
                 value={productId}
                 onChange={(e) => setProductId(e.target.value)}
               >
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
+                {products.map((product) => (
+                  <option key={product.id} value={product.id}>
+                    {product.name}
                   </option>
                 ))}
               </select>
 
               <label>Codes</label>
+
               <textarea
                 rows={8}
                 value={bulk}
@@ -444,6 +538,7 @@ useEffect(() => {
 
             <section className="section card">
               <h3>Recent inventory (up to 500)</h3>
+
               <table className="table">
                 <thead>
                   <tr>
@@ -453,13 +548,16 @@ useEffect(() => {
                     <th>Created</th>
                   </tr>
                 </thead>
+
                 <tbody>
-                  {codes.map((c) => (
-                    <tr key={c.id}>
-                      <td>{c.id}</td>
-                      <td>{c.product_id}</td>
-                      <td>{c.status}</td>
-                      <td>{new Date(c.created_at).toLocaleString()}</td>
+                  {codes.map((code) => (
+                    <tr key={code.id}>
+                      <td>{code.id}</td>
+                      <td>{code.product_id}</td>
+                      <td>{code.status}</td>
+                      <td>
+                        {new Date(code.created_at).toLocaleString()}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -471,6 +569,7 @@ useEffect(() => {
         {tab === 'Orders' && (
           <section className="card">
             <h3>Orders</h3>
+
             <p className="muted">
               {ordersLoading
                 ? 'Loading orders…'
@@ -488,6 +587,7 @@ useEffect(() => {
                   <th>Created</th>
                 </tr>
               </thead>
+
               <tbody>
                 {orders.map((order) => (
                   <tr key={order.id}>
@@ -496,7 +596,9 @@ useEffect(() => {
                     <td>{order.external_order_id}</td>
                     <td>{order.rt_code_id}</td>
                     <td>{order.status}</td>
-                    <td>{new Date(order.created_at).toLocaleString()}</td>
+                    <td>
+                      {new Date(order.created_at).toLocaleString()}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -511,15 +613,19 @@ useEffect(() => {
         {tab === 'Integrations' && (
           <section className="card">
             <h3>Marketplace integrations</h3>
+
             <p className="muted">
-              G2A and GAMIVO API foundations are present. Live marketplace
-              credentials and end-to-end verification are still required.
+              G2A and GAMIVO API foundations are present.
+              Live marketplace credentials and end-to-end verification
+              are still required.
             </p>
+
             <div className="cards two">
               <div className="card">
                 <b>G2A</b>
                 <p className="muted">OAuth route foundation</p>
               </div>
+
               <div className="card">
                 <b>GAMIVO</b>
                 <p className="muted">API connection pending</p>
@@ -531,19 +637,25 @@ useEffect(() => {
         {tab === 'Settings' && (
           <section className="card">
             <h3>Supabase configuration</h3>
+
             <p className="muted">
               Do not paste secret keys into this page or send them in chat.
               The server needs the project URL and a server-side
               service-role/secret key stored only in the local .env.local file.
             </p>
+
             <p>
               <b>Project URL</b>
             </p>
-            <code>https://pohvrpengmlfnkemenzr.supabase.co</code>
+
+            <code>
+              https://pohvrpengmlfnkemenzr.supabase.co
+            </code>
+
             <p className="muted">
               NEXT_PUBLIC_SUPABASE_URL is public.
-              SUPABASE_SERVICE_ROLE_KEY must remain private and must never use
-              the NEXT_PUBLIC_ prefix.
+              SUPABASE_SERVICE_ROLE_KEY must remain private and must
+              never use the NEXT_PUBLIC_ prefix.
             </p>
           </section>
         )}
@@ -552,7 +664,13 @@ useEffect(() => {
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({
+  label,
+  value,
+}: {
+  label: string;
+  value: number;
+}) {
   return (
     <div className="card">
       <div className="muted">{label}</div>
@@ -578,15 +696,18 @@ function ProductTable({
           <th>Status</th>
         </tr>
       </thead>
+
       <tbody>
-        {products.map((p) => (
-          <tr key={p.id}>
-            <td>{p.name}</td>
-            <td>{p.sku}</td>
+        {products.map((product) => (
+          <tr key={product.id}>
+            <td>{product.name}</td>
+            <td>{product.sku}</td>
             <td>
               {
                 codes.filter(
-                  (c) => c.product_id === p.id && c.status === 'available',
+                  (code) =>
+                    code.product_id === product.id &&
+                    code.status === 'available',
                 ).length
               }
             </td>
