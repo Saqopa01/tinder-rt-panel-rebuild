@@ -20,9 +20,9 @@ export async function GET(
 
     const { order_id } = await params;
 
-    if (!/^\d+$/.test(order_id)) {
-      return NextResponse.json({ error: 'invalid_order_id' }, { status: 400 });
-    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(order_id)) {
+  return NextResponse.json({ error: 'invalid_order_id' }, { status: 400 });
+}
 
     const db = getSupabaseAdmin();
 
