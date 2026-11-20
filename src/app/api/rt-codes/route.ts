@@ -51,6 +51,35 @@ export async function POST(req: Request) {
 
     const db = getSupabaseAdmin();
 
+    // Reject duplicate codes within the submitted batch.
+    const uniqueCodes = [...new Set(codes)];
+
+    if (uniqueCodes.length !== codes.length) {
+      return NextResponse.json(
+        { error: 'duplicate_codes_in_request' },
+        { status: 409 }
+      );
+    }
+
+    // Reject codes that already exist in the database,
+    // including previously sold codes.
+    const { data: existingCodes, error: duplicateCheckError } = await db
+      .from('rt_codes')
+      .select('id')
+      .in('rt_code', uniqueCodes);
+
+    if (duplicateCheckError) throw duplicateCheckError;
+
+    if (existingCodes && existingCodes.length > 0) {
+      return NextResponse.json(
+        {
+          error: 'codes_already_exist',
+          duplicate_count: existingCodes.length
+        },
+        { status: 409 }
+      );
+    }
+
     const rows = codes.map(rt_code => ({
       product_id: productId,
       rt_code,
