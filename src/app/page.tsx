@@ -39,6 +39,10 @@ export default function Home() {
   const [productId, setProductId] = useState('');
   const [bulk, setBulk] = useState('');
   const [notice, setNotice] = useState('');
+const [g2aToken, setG2aToken] = useState('');
+const [retailPrice, setRetailPrice] = useState('');
+const [priceLoading, setPriceLoading] = useState(false);
+const [priceMessage, setPriceMessage] = useState('');
 
   async function load() {
     setLoading(true);
@@ -97,6 +101,39 @@ export default function Home() {
     }
   }, [tab]);
 
+async function updateG2APrice() {
+  setPriceLoading(true);
+  setPriceMessage('');
+
+  try {
+    const response = await fetch('/api/g2a/update-price', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${g2aToken.trim()}`,
+      },
+      body: JSON.stringify({
+        retailPrice: retailPrice.trim(),
+      }),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || 'Price update failed');
+    }
+
+    setPriceMessage(
+      `G2A API güncelleme isteğini kabul etti. Retail: €${result.retail_price}`
+    );
+  } catch (e) {
+    setPriceMessage(
+      e instanceof Error ? e.message : 'Price update failed'
+    );
+  } finally {
+    setPriceLoading(false);
+  }
+}
     async function importCodes() {
     setNotice('');
     setError('');
@@ -224,11 +261,60 @@ export default function Home() {
         )}
 
         {tab === 'Products' && (
-          <section className="card">
-            <h3>Product catalogue</h3>
-            <ProductTable products={products} codes={codes} />
-          </section>
-        )}
+  <>
+    <section className="card">
+      <h3>Product catalogue</h3>
+      <ProductTable products={products} codes={codes} />
+    </section>
+
+    <section className="section card">
+      <h3>G2A Price Management</h3>
+      <p className="muted">
+        Tinder Platinum 6 Months · G2A Dropshipping
+      </p>
+
+      <label>G2A Access Token</label>
+      <input
+        type="password"
+        value={g2aToken}
+        onChange={(e) => setG2aToken(e.target.value)}
+        placeholder="Paste your access token"
+        autoComplete="off"
+      />
+
+      <label>Retail Price (EUR)</label>
+      <input
+        type="number"
+        min="0.01"
+        step="0.01"
+        value={retailPrice}
+        onChange={(e) => setRetailPrice(e.target.value)}
+        placeholder="Example: 15.00"
+      />
+
+      <button
+        className="action primary"
+        disabled={
+          priceLoading ||
+          !g2aToken.trim() ||
+          !/^\d{1,9}(\.\d{1,2})?$/.test(retailPrice) ||
+          Number(retailPrice) < 0.01
+        }
+        onClick={updateG2APrice}
+      >
+        {priceLoading ? 'Updating...' : 'Update G2A Price'}
+      </button>
+
+      {priceMessage && (
+        <div className="notice">{priceMessage}</div>
+      )}
+
+      <p className="muted">
+        Only the G2A Retail price is updated. Business price is unchanged.
+      </p>
+    </section>
+  </>
+)}
 
         {tab === 'RT Codes' && (
           <>

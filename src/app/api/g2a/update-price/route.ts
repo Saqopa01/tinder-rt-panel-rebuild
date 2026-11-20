@@ -20,16 +20,16 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { retailPrice, businessPrice } = body;
+    const { retailPrice } = body;
 
     const validPrice = (value: unknown) =>
       typeof value === 'string' &&
       /^\d{1,9}(\.\d{1,2})?$/.test(value) &&
       Number(value) >= 0.01;
 
-    if (!validPrice(retailPrice) || !validPrice(businessPrice)) {
+    if (!validPrice(retailPrice)) {
       return NextResponse.json(
-        { error: 'Invalid price. Use positive EUR values with up to 2 decimals.' },
+        { error: 'Invalid retail price. Use a positive EUR value with up to 2 decimals.' },
         { status: 400 }
       );
     }
@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
 
     if (!authResponse.ok || !auth.access_token) {
       return NextResponse.json(
-        { error: 'G2A authentication failed', details: auth },
+        { error: 'G2A authentication failed' },
         { status: 502 }
       );
     }
@@ -97,13 +97,13 @@ export async function POST(request: NextRequest) {
           Accept: 'application/json'
         },
         body: JSON.stringify({
-  offerType: 'dropshipping',
-  variant: {
-    price: {
-      retail: retailPrice
-    }
-  }
-}),
+          offerType: 'dropshipping',
+          variant: {
+            price: {
+              retail: retailPrice
+            }
+          }
+        }),
         cache: 'no-store'
       }
     );
@@ -134,7 +134,6 @@ export async function POST(request: NextRequest) {
       success: true,
       external_offer_id: mapping.external_offer_id,
       retail_price: retailPrice,
-      business_price: businessPrice,
       g2a_response: result
     });
 
