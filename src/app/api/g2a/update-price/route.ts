@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
       .from('marketplace_product_mappings')
       .select('external_offer_id')
       .eq('product_id', 2)
-      .eq('external_product_id', PRODUCTS[region])
+      .eq('external_product_id', region === 'EUROPE' ? PRODUCTS.EUROPE : PRODUCTS.ROW)
       .maybeSingle();
 
     if (error) throw error;
