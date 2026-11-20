@@ -39,7 +39,7 @@ export default function Home() {
   const [productId, setProductId] = useState('');
   const [bulk, setBulk] = useState('');
   const [notice, setNotice] = useState('');
-const [g2aToken, setG2aToken] = useState('');
+const [panelPassword, setPanelPassword] = useState('');
 const [retailPrice, setRetailPrice] = useState('');
 const [priceLoading, setPriceLoading] = useState(false);
 const [priceMessage, setPriceMessage] = useState('');
@@ -102,6 +102,12 @@ const [priceMessage, setPriceMessage] = useState('');
   }, [tab]);
 
 async function updateG2APrice() {
+  if (!panelPassword.trim()) {
+    setPriceMessage('Panel şifresini girin.');
+    return;
+  }
+
+  setPriceLoading(true);
   setPriceLoading(true);
   setPriceMessage('');
 
@@ -110,7 +116,7 @@ async function updateG2APrice() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${g2aToken.trim()}`,
+        'x-panel-password': panelPassword
       },
       body: JSON.stringify({
         retailPrice: retailPrice.trim(),
@@ -273,14 +279,14 @@ async function updateG2APrice() {
         Tinder Platinum 6 Months · G2A Dropshipping
       </p>
 
-      <label>G2A Access Token</label>
-      <input
-        type="password"
-        value={g2aToken}
-        onChange={(e) => setG2aToken(e.target.value)}
-        placeholder="Paste your access token"
-        autoComplete="off"
-      />
+      <label>Panel Admin Password</label>
+<input
+  type="password"
+  value={panelPassword}
+  onChange={(e) => setPanelPassword(e.target.value)}
+  placeholder="Enter panel admin password"
+  autoComplete="off"
+/>
 
       <label>Retail Price (EUR)</label>
       <input
@@ -296,7 +302,7 @@ async function updateG2APrice() {
         className="action primary"
         disabled={
           priceLoading ||
-          !g2aToken.trim() ||
+          !panelPassword.trim() ||
           !/^\d{1,9}(\.\d{1,2})?$/.test(retailPrice) ||
           Number(retailPrice) < 0.01
         }
