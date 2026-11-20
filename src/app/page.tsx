@@ -43,11 +43,13 @@ export default function Home() {
   async function load() {
     setLoading(true);
     setError('');
+
     try {
       const [p, c] = await Promise.all([
         fetch('/api/products'),
         fetch('/api/rt-codes'),
       ]);
+
       const pj = await p.json();
       const cj = await c.json();
 
@@ -66,7 +68,6 @@ export default function Home() {
       setLoading(false);
     }
   }
-
   async function loadOrders() {
     setOrdersLoading(true);
     setError('');
@@ -96,7 +97,7 @@ export default function Home() {
     }
   }, [tab]);
 
-  async function importCodes() {
+    async function importCodes() {
     setNotice('');
     setError('');
 
@@ -109,9 +110,22 @@ export default function Home() {
           codes: bulk,
         }),
       });
+
       const j = await r.json();
 
-      if (!r.ok) throw new Error(j.error || 'Import failed');
+      if (!r.ok) {
+        if (j.error === 'codes_already_exist') {
+          setNotice('Bu kodlar daha önce sisteme eklenmiş. Tekrar yüklenemez.');
+          return;
+        }
+
+        if (j.error === 'duplicate_codes_in_request') {
+          setNotice('Yüklediğiniz listede aynı kod birden fazla kez bulunuyor.');
+          return;
+        }
+
+        throw new Error(j.error || 'Import failed');
+      }
 
       setNotice(`${j.inserted} code(s) imported.`);
       setBulk('');
@@ -186,8 +200,7 @@ export default function Home() {
           <div className="notice error">
             {error}
             <p>
-              Sunucu tarafındaki Supabase anahtarı yapılandırılmamış veya
-              veritabanı erişimi reddedilmiş olabilir.
+              Veri yüklenirken bir hata oluştu. Ayrıntı için hata mesajını kontrol edin.
             </p>
           </div>
         )}
