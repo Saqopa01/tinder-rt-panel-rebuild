@@ -40,52 +40,40 @@ export async function GET() {
       );
     }
 
-    const allOffers = [];
-    const targetIds = [
+    const productIds = [
       '10000505555003',
       '10000505555001'
     ];
 
-    for (let page = 1; page <= 10; page++) {
-      const response = await fetch(
-        'https://api.g2a.com/v3/sales/offers?itemsPerPage=100&page=1',
-        {
-          headers: {
-            Authorization: `Bearer ${auth.access_token}`,
-            Accept: 'application/json'
-          },
-          cache: 'no-store'
-        }
+    const results = [];
+
+    for (const productId of productIds) {
+      const url = new URL(
+        'https://api.g2a.com/v3/sales/offers'
       );
+
+      url.searchParams.set('productId', productId);
+
+      const response = await fetch(url.toString(), {
+        headers: {
+          Authorization: `Bearer ${auth.access_token}`,
+          Accept: 'application/json'
+        },
+        cache: 'no-store'
+      });
 
       const result = await response.json();
 
-      if (!response.ok) {
-        return NextResponse.json(
-          { error: 'G2A offers request failed', details: result },
-          { status: 502 }
-        );
-      }
-
-      const offers = result.data ?? [];
-      allOffers.push(...offers);
-
-      if (
-        offers.length === 0 ||
-        allOffers.length >= (result.meta?.totalResults ?? 0)
-      ) {
-        break;
-      }
+      results.push({
+        product_id: productId,
+        http_status: response.status,
+        result
+      });
     }
-
-    const matchedOffers = allOffers.filter((offer: any) =>
-      targetIds.includes(String(offer.product?.id))
-    );
 
     return NextResponse.json({
       success: true,
-      total_found: allOffers.length,
-      matched_offers: matchedOffers
+      results
     });
 
   } catch (error) {
