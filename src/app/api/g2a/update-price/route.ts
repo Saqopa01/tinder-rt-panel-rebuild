@@ -1,81 +1,38 @@
 
-import { NextRequest, NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
+import { NextResponse } from 'next/server';
+import { randomUUID } from 'crypto';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
-import { verifyPanelSession, COOKIE_NAME } from '@/lib/panel-auth';
+import { verifyG2AToken } from '@/lib/g2a-auth';
 
-export const dynamic = 'force-dynamic';
+const EUROPE_PRODUCT_ID = '10000505555003';
 
-const PRODUCTS = {
-  EUROPE: '10000505555003',
-  ROW: '10000505555001'
-} as const;
-
-async function authorized() {
-  const cookieStore = await cookies();
-  return verifyPanelSession(cookieStore.get(COOKIE_NAME)?.value);
-}
-
-export async function POST(request: NextRequest) {
+async function syncEuropeStock(db: ReturnType<typeof getSupabaseAdmin>) {
   try {
-    if (!(await authorized())) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
+    const { count, error: countError } = await db
+      .from('rt_codes')
+      .select('*', { count: 'exact', head: true })
+      .eq('product_id', 2)
+      .eq('status', 'available');
 
-        const body = await request.json() as {
-      region: 'EUROPE' | 'ROW';
-      retailPrice: string;
-    };
+    if (countError) throw countError;
 
-    const { region, retailPrice } = body;
-
-    if (region !== 'EUROPE' && region !== 'ROW') {
-      return NextResponse.json(
-        { error: 'Invalid region' },
-        { status: 400 }
-      );
-    }
-
-    if (
-      typeof retailPrice !== 'string' ||
-      !/^\d{1,9}(\.\d{1,2})?$/.test(retailPrice) ||
-      Number(retailPrice) < 0.01
-    ) {
-      return NextResponse.json(
-        { error: 'Invalid retail price' },
-        { status: 400 }
-      );
-    }
-
-    const db = getSupabaseAdmin();
-
-    const { data: mapping, error } = await db
+    const { data: mapping, error: mappingError } = await db
       .from('marketplace_product_mappings')
       .select('external_offer_id')
       .eq('product_id', 2)
-      .eq('external_product_id', PRODUCTS[region])
+      .eq('external_product_id', EUROPE_PRODUCT_ID)
       .maybeSingle();
 
-    if (error) throw error;
-
+    if (mappingError) throw mappingError;
     if (!mapping?.external_offer_id) {
-      return NextResponse.json(
-        { error: 'G2A offer mapping not found' },
-        { status: 404 }
-      );
+      throw new Error('EUROPE offer mapping not found');
     }
 
     const clientId = process.env.G2A_API_CLIENT_ID;
     const clientSecret = process.env.G2A_API_CLIENT_SECRET;
 
     if (!clientId || !clientSecret) {
-      return NextResponse.json(
-        { error: 'G2A credentials missing' },
-        { status: 500 }
-      );
+      throw new Error('G2A credentials missing');
     }
 
     const authResponse = await fetch(
@@ -97,10 +54,7 @@ export async function POST(request: NextRequest) {
     const auth = await authResponse.json();
 
     if (!authResponse.ok || !auth.access_token) {
-      return NextResponse.json(
-        { error: 'G2A authentication failed' },
-        { status: 502 }
-      );
+      throw new Error('G2A authentication failed');
     }
 
     const updateResponse = await fetch(
@@ -113,10 +67,10 @@ export async function POST(request: NextRequest) {
           Accept: 'application/json'
         },
         body: JSON.stringify({
-          offerType: region === 'ROW' ? 'game' : 'dropshipping',
+          offerType: 'dropshipping',
           variant: {
-            price: {
-              retail: retailPrice
+            inventory: {
+              size: count ?? 0
             }
           }
         }),
@@ -127,30 +81,103 @@ export async function POST(request: NextRequest) {
     const responseText = await updateResponse.text();
 
     if (!updateResponse.ok) {
-      return NextResponse.json(
-        {
-          error: 'G2A price update failed',
-          region,
-          status: updateResponse.status,
-          details: responseText
-        },
-        { status: 502 }
+      throw new Error(
+        `G2A stock update failed (${updateResponse.status}): ${responseText}`
       );
     }
 
-    return NextResponse.json({
+    return {
       success: true,
-      region,
-      retail_price: retailPrice,
-      g2a_response: responseText
+      available_stock: count ?? 0
+    };
+  } catch (error) {
+    console.error('EUROPE stock sync error:', error);
+
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Stock sync failed'
+    };
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const authorization = req.headers.get('authorization') || '';
+
+    if (!authorization.startsWith('Bearer ')) {
+      return NextResponse.json(
+        { error: 'unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    if (!verifyG2AToken(authorization.slice(7))) {
+      return NextResponse.json(
+        { error: 'invalid_token' },
+        { status: 401 }
+      );
+    }
+
+    const body = await req.json();
+
+    if (!Array.isArray(body) || body.length < 1 || body.length > 100) {
+      return NextResponse.json(
+        { error: 'invalid_reservation_items' },
+        { status: 400 }
+      );
+    }
+
+    const items = body.map((item) => ({
+      product_id: String(item?.product_id ?? '').trim(),
+      quantity: Number(item?.quantity)
+    }));
+
+    if (
+      items.some(item =>
+        !/^\d{14}$/.test(item.product_id) ||
+        !Number.isInteger(item.quantity) ||
+        item.quantity < 1 ||
+        item.quantity > 1000
+      )
+    ) {
+      return NextResponse.json(
+        { error: 'invalid_reservation_request' },
+        { status: 400 }
+      );
+    }
+
+    const reservationId = randomUUID();
+    const db = getSupabaseAdmin();
+
+    const { data, error } = await db.rpc('reserve_rt_codes_multi', {
+      p_marketplace_name: 'G2A',
+      p_external_reservation_id: reservationId,
+      p_items: items,
+      p_ttl_minutes: 30
     });
 
-  } catch (error) {
-    console.error('G2A price update error:', error);
+    if (error) throw error;
+
+    const result = data?.[0];
+
+    if (!result?.reservation_id || !result?.stock) {
+      throw new Error('Invalid reservation response');
+    }
+
+    // Reservation succeeded. Update the existing EUROPE offer stock.
+    const stockSync = await syncEuropeStock(db);
+
+    return NextResponse.json({
+      reservation_id: reservationId,
+      stock: result.stock,
+      stock_sync: stockSync
+    });
+  } catch (e) {
+    console.error('G2A reservation error:', e);
 
     return NextResponse.json(
-      { error: 'Price update failed' },
-      { status: 500 }
+      { error: e instanceof Error ? e.message : 'reservation_failed' },
+      { status: 400 }
     );
   }
 }
